@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Invert Time · Thyroid Risk</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>.mono{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono","Courier New", monospace}</style>
+</head>
+<body class="min-h-screen bg-gray-50 text-gray-900">
+  <main class="max-w-3xl mx-auto p-6">
+    <header class="mb-6">
+      <h1 class="text-2xl font-bold">Required Ablation Time for Target P</h1>
+      <p class="text-sm text-gray-600 mt-1">Model: <span class="mono">logit(P) = -3.13 + 0.64×TSH + 0.01×Time + 1.35×I(Bilateral) + 0.61×I(Isthmus) + 2.07×I(Lobe+isthmus)</span></p>
+    </header>
+
+    <section class="grid gap-4 sm:grid-cols-2 bg-white rounded-2xl shadow p-5">
+      <div>
+        <label class="block text-sm font-medium mb-1" for="tsh">TSH (mIU/L)</label>
+        <input id="tsh" type="number" step="0.01" min="0" value="1.5" class="w-full rounded-xl border px-3 py-2"/>
+      </div>
+      <div>
+        <label class="block text-sm font-medium mb-1" for="ptarget">Target P (0–1)</label>
+        <input id="ptarget" type="number" step="0.001" min="0" max="0.9999" value="0.80" class="w-full rounded-xl border px-3 py-2"/>
+      </div>
+      <div class="sm:col-span-2">
+        <label class="block text-sm font-medium mb-1" for="loc">Nodule location (ref: Unilateral lobe)</label>
+        <select id="loc" class="w-full rounded-xl border px-3 py-2">
+          <option value="unilobe">Unilateral lobe (reference)</option>
+          <option value="bilobe">Bilateral lobes</option>
+          <option value="isthmus">Isthmus</option>
+          <option value="lobe_isthmus">Lobe + isthmus</option>
+        </select>
+      </div>
+      <div class="sm:col-span-2 flex items-center gap-3">
+        <button id="invert" class="rounded-2xl px-4 py-2 bg-emerald-600 text-white font-medium hover:bg-emerald-700">Compute required Time</button>
+        <button id="share" class="rounded-2xl px-4 py-2 border font-medium">Copy link</button>
+      </div>
+    </section>
+
+    <section class="mt-6 grid gap-4 sm:grid-cols-2">
+      <div class="bg-white rounded-2xl shadow p-5">
+        <h2 class="font-semibold mb-2">Required Time</h2>
+        <p class="text-sm text-gray-600">to reach the specified P:</p>
+        <p id="tSingleBig" class="text-3xl font-bold mt-1">—</p>
+      </div>
+      <div class="bg-white rounded-2xl shadow p-5">
+        <h2 class="font-semibold mb-2">Details</h2>
+        <div class="mono">Time* = <span id="tSingle">—</span> s</div>
+        <ul id="invTerms" class="mono mt-2 space-y-1"></ul>
+        <div id="invWarn" class="text-amber-700 mt-2"></div>
+      </div>
+    </section>
+
+    <section class="mt-6 bg-white rounded-2xl shadow p-5">
+      <h2 class="font-semibold mb-2">Notes</h2>
+      <ol class="list-decimal pl-5 text-sm text-gray-700 space-y-1">
+        <li>Ablation time cannot be negative: <span class="mono">Time = max(0, (logit(P) − b − 0.64×TSH − Loc) / 0.01)</span>.</li>
+        <li>Because the time coefficient is positive (0.01), the required time for a given P is unique.</li>
+        <li>Share via URL, e.g. <span class="mono">?tsh=1.8&loc=isthmus&p=0.75</span></li>
+      </ol>
+    </section>
+
+    <footer class="mt-10 text-xs text-gray-500">© <span id="year"></span> Risk Calculator · MIT License</footer>
+  </main>
+
+  <script>
+    const $ = (id)=>document.getElementById(id);
+    const inputs = { tsh:$("tsh"), p:$("ptarget"), loc:$("loc") };
+    const out = { tSingleBig:$("tSingleBig"), tSingle:$("tSingle"), invTerms:$("invTerms"), invWarn:$("invWarn") };
+
+    function coefForLoc(val){
+      switch(val){
+        case 'bilobe': return {label:'I(Bilateral)=1', value:1.35};
+        case 'isthmus': return {label:'I(Isthmus)=1', value:0.61};
+        case 'lobe_isthmus': return {label:'I(Lobe+isthmus)=1', value:2.07};
+        default: return {label:'I(Reference)=0', value:0};
+      }
+    }
+    function safe(x,f=0){ const v = parseFloat(x); return Number.isFinite(v)?v:f; }
+    function clip(v, lo, hi){ return Math.min(hi, Math.max(lo, v)); }
+    function logit(p){ return Math.log(p/(1-p)); }
+
+    function invert(){
+      const tsh = safe(inputs.tsh.value,0);
+      const p0 = safe(inputs.p.value,0.8);
+      const eps = 1e-6, p = clip(p0, eps, 1-eps);
+      const loc = coefForLoc(inputs.loc.value);
+      const base = -3.13;
+      const offset = base + 0.64*tsh + loc.value;
+      let t = (logit(p) - offset)/0.01;
+      if(!Number.isFinite(t)) t = 0;
+      t = Math.max(0, t);
+
+      out.tSingleBig.textContent = `${t.toFixed(1)} s`;
+      out.tSingle.textContent = t.toFixed(1);
+      out.invTerms.innerHTML = "";
+      [{k:'logit(P)', v:logit(p)},{k:'Intercept + 0.64×TSH + Loc', v:offset},{k:'1/0.01', v:100}]
+      .forEach(({k,v})=>{ const li=document.createElement('li'); li.textContent=`${k} = ${v.toFixed(4)}`; out.invTerms.appendChild(li); });
+      out.invWarn.textContent = t>3600 ? "Note: Required time exceeds 1 hour; check clinical feasibility." : "";
+
+      const params = new URLSearchParams({tsh, p: p, loc: inputs.loc.value});
+      history.replaceState(null,'',`${location.pathname}?${params.toString()}`);
+    }
+
+    function readParams(){
+      const q = new URLSearchParams(location.search);
+      if(q.has('tsh')) inputs.tsh.value = q.get('tsh');
+      if(q.has('p')) inputs.p.value = q.get('p');
+      if(q.has('loc')) inputs.loc.value = q.get('loc');
+    }
+
+    function copyLink(){
+      navigator.clipboard.writeText(location.href).then(()=>{
+        const btn = document.getElementById('share'); const old=btn.textContent; btn.textContent='Copied!'; setTimeout(()=>btn.textContent=old,1200);
+      });
+    }
+
+    ['input','change'].forEach(e=>{ inputs.tsh.addEventListener(e, invert); inputs.p.addEventListener(e, invert); inputs.loc.addEventListener(e, invert); });
+    $("invert").addEventListener('click', invert);
+    $("share").addEventListener('click', copyLink);
+    $("year").textContent = new Date().getFullYear();
+    readParams(); invert();
+  </script>
+</body>
+</html>
